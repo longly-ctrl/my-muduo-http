@@ -1,0 +1,14 @@
+/build/
+/c-make-build-*/
+compile_commands.json
+
+*.log
+*.swp
+*~
+
+.env
+.env.*
+!.env.example
+
+*.pem
+*.key
