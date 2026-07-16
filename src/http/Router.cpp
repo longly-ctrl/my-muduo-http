@@ -70,6 +70,22 @@ namespace myhttp
 				allow += routeKey.substr(0, separator);
 			}
 		}
+
+		for(const auto& route : dynamicRoutes_)
+		{
+			std::unordered_map<std::string, std::string> params;
+			if(!matchDynamicPath(route.pattern, request.path, params))
+			{
+				continue;
+			}
+
+			if(!allow.empty())
+			{
+				allow += ", ";
+			}
+
+			allow += route.method;
+		}
 		if(!allow.empty())
 		{
 			return DispatchResult::kMethodNotAllowed;

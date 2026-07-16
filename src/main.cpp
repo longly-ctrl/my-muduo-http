@@ -8,9 +8,9 @@
 #include "http/HttpContext.h"
 #include "http/HttpResponse.h"
 #include <boost/any.hpp>
-#include <http/Router.h>
+#include "http/Router.h"
+#include "http/StaticFileHandler.h"
 #include <string>
-
 
 
 int main()
@@ -18,6 +18,7 @@ int main()
 	muduo::net::EventLoop loop;
 	muduo::net::InetAddress listenAddr(8081);
 	myhttp::Router router;
+	myhttp::StaticFileHandler staticFileHandler("static");
 	router.addRoute(
 			"GET",
 			"/hello",
@@ -29,16 +30,22 @@ int main()
 			"/users/:id",
 			[](const myhttp::HttpRequest& request, myhttp::HttpResponse& response) {
 		const auto it = request.params.find("id");
-
 		if(it == request.params.end())
 		{
 			response.setStatus(500, "Internal Server Error");
 			response.setBody("missing route parameter\n");
 			return;
 		}
-
 		response.setBody("user id = " + it->second + '\n');
 		});
+
+	router.addDynamicRoute(
+			"GET",
+			"/users/:file",
+			[&staticFileHandler](const myhttp::HttpRequest& request, myhttp::HttpResponse response) {
+		staticFileHandler.handle(request, response);
+		});
+
 
 	muduo::net::TcpServer server(&loop, listenAddr, "MyHttpServer");
 
