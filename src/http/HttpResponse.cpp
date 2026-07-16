@@ -21,6 +21,11 @@ namespace myhttp
 		body_ = body;
 	}
 
+	void HttpResponse::addHeader(const std::string& key, const std::string& value)
+	{
+		headers_[key] = value;
+	}
+
 	std::string HttpResponse::serialize() const
 	{
 		std::string message = "HTTP/1.1 ";
@@ -32,6 +37,14 @@ namespace myhttp
 		message += "Content-Type: ";
 		message += contentType_;
 		message += "\r\n";
+
+		for(const auto& header : headers_)
+		{
+			message += header.first;
+			message += ": ";
+			message += header.second;
+			message += "\r\n";
+		}
 
 		message += "Content-Length: ";
 		message += std::to_string(body_.size());

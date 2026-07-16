@@ -21,9 +21,25 @@ int main()
 	router.addRoute(
 			"GET",
 			"/hello",
-			[](const myhttp::HttpRequest&, myhttp::HttpResponse& response) {
+			[](const myhttp::HttpRequest& request, myhttp::HttpResponse& response) {
                 response.setBody("hello muduo\n");
 			});
+	router.addDynamicRoute(
+			"GET",
+			"/users/:id",
+			[](const myhttp::HttpRequest& request, myhttp::HttpResponse& response) {
+		const auto it = request.params.find("id");
+
+		if(it == request.params.end())
+		{
+			response.setStatus(500, "Internal Server Error");
+			response.setBody("missing route parameter\n");
+			return;
+		}
+
+		response.setBody("user id = " + it->second + '\n');
+		});
+
 	muduo::net::TcpServer server(&loop, listenAddr, "MyHttpServer");
 
 	server.setConnectionCallback(
@@ -46,6 +62,8 @@ int main()
 			if(context == nullptr)
 			{
 				LOG_ERROR << conn->name() << " has not HttpContext";
+				conn->shutdown();
+				return;
 			}
 
 			if(!context->parseRequest(buffer))
@@ -71,11 +89,23 @@ int main()
 
 
 			myhttp::HttpResponse response;
-			if(!router.dispatch(request, response))
+			std::string allow;
+			switch(router.dispatch(request, response, allow))
 			{
-				response.setStatus(404, "Not Found");
-				response.setBody("not found\n");
-				}
+				case myhttp::Router::DispatchResult::kHandled:
+					break;
+
+				case myhttp::Router::DispatchResult::kMethodNotAllowed:
+					response.setStatus(405, "Method Not Allowed");
+					response.addHeader("Allow", allow);
+					response.setBody("method not allowed\n");
+					break;
+
+				case myhttp::Router::DispatchResult::kNotFound:
+					response.setStatus(404, "Not Found");
+					response.setBody("not found\n");
+					break;
+			}
 			const std::string message = response.serialize();
 			conn->send(message);
 			conn->shutdown();
