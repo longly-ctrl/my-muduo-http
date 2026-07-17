@@ -44,6 +44,25 @@ namespace myhttp
 					break;
 				}
 
+				std::string line(buffer->peek(), crlf);
+
+				const std::size_t colon = line.find(':');
+
+				if(colon == std::string::npos || colon == 0)
+				{
+					return false;
+				}
+
+				const std::string key = line.substr(0, colon);
+
+				std::size_t valueStart = colon + 1;
+				if(valueStart < line.size() && line[valueStart] == ' ')
+				{
+					++valueStart;
+				}
+
+				request_.headers[key] = line.substr(valueStart);
+
 				buffer->retrieveUntil(crlf + 2);
 			}
 			else

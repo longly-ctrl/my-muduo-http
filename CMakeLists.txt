@@ -16,7 +16,9 @@ add_executable(my_http_server
 	src/main.cpp
 	src/http/HttpRequestParser.cpp
 	src/http/HttpContext.cpp
+	src/http/Cookie.cpp
 	src/http/HttpResponse.cpp
+	src/http/SessionManager.cpp
 	src/http/StaticFileHandler.cpp
 	src/http/Router.cpp
 	)

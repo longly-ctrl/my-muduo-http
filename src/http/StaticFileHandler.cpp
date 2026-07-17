@@ -38,7 +38,7 @@ namespace myhttp
 		if(!input)
 		{
 			response.setStatus(404, "Not Found");
-			response.setBody("file not found");
+			response.setBody("file not found\n");
 			return;
 		}
 

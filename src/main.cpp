@@ -6,11 +6,14 @@
 #include <muduo/base/Timestamp.h>
 #include <muduo/net/Buffer.h>
 #include "http/HttpContext.h"
+#include "http/Cookie.h"
+#include "http/SessionManager.h"
 #include "http/HttpResponse.h"
 #include <boost/any.hpp>
 #include "http/Router.h"
 #include "http/StaticFileHandler.h"
 #include <string>
+#include <exception>
 
 
 int main()
@@ -19,12 +22,83 @@ int main()
 	muduo::net::InetAddress listenAddr(8081);
 	myhttp::Router router;
 	myhttp::StaticFileHandler staticFileHandler("static");
+	myhttp::SessionManager sessionManager;
 	router.addRoute(
 			"GET",
 			"/hello",
 			[](const myhttp::HttpRequest& request, myhttp::HttpResponse& response) {
                 response.setBody("hello muduo\n");
 			});
+	router.addRoute(
+			"GET",
+			"/session/new",
+			[&sessionManager](const myhttp::HttpRequest& request, myhttp::HttpResponse& response) {
+		try
+		{
+			const std::string sessionId = sessionManager.createSession("demo-user");
+
+			response.addHeader(
+					"Set-Cookie",
+					"session_id=" + sessionId +
+					"; Path=/; HttpOnly; SameSite=Lax");
+			response.setBody("session created\n");
+		}
+		catch(const std::exception&)
+		{
+			response.setStatus(500, "Internal Server Error");
+			response.setBody("failed to create session\n");
+		}
+	});
+	router.addRoute(
+			"GET",
+			"/me",
+			[&sessionManager](const myhttp::HttpRequest& request, myhttp::HttpResponse& response) {
+		const auto cookieIt = request.headers.find("Cookie");
+		if(cookieIt == request.headers.end())
+		{
+			response.setStatus(401, "Unauthorized");
+			response.setBody("missing session\n");
+			return;
+		}
+		const auto sessionId = myhttp::findCookieValue(cookieIt->second, "session_id");
+		if(!sessionId)
+		{
+			response.setStatus(401, "Unauthorized");
+			response.setBody("missing session\n");
+			return;
+		}
+
+		const auto userId = sessionManager.findUserId( *sessionId);
+		if(!userId)
+		{
+			response.setStatus(401, "Unauthorized");
+			response.setBody("missing session\n");
+			return;
+		}
+
+		response.setBody("current user = " + *userId + "\n");
+		});
+	router.addRoute(
+			"POST",
+			"/logout",
+			[&sessionManager](const myhttp::HttpRequest& request, myhttp::HttpResponse& response)
+			{
+		const auto cookieIt = request.headers.find("Cookie");
+		if(cookieIt != request.headers.end())
+		{
+			const auto sessionId = myhttp::findCookieValue(cookieIt->second, "session_id");
+			if(sessionId)
+			{
+				sessionManager.destroySession(*sessionId);
+			}
+		}
+
+		response.addHeader(
+				"Set-Cookie",
+				"session_id=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax");
+		response.setBody("logout successful\n");
+		});
+
 	router.addDynamicRoute(
 			"GET",
 			"/users/:id",
@@ -41,8 +115,8 @@ int main()
 
 	router.addDynamicRoute(
 			"GET",
-			"/users/:file",
-			[&staticFileHandler](const myhttp::HttpRequest& request, myhttp::HttpResponse response) {
+			"/static/:file",
+			[&staticFileHandler](const myhttp::HttpRequest& request, myhttp::HttpResponse& response) {
 		staticFileHandler.handle(request, response);
 		});
 
@@ -94,6 +168,22 @@ int main()
 				<< " path=" << request.path
 				<< " version=" << request.version;
 
+			const auto host = request.headers.find("Host");
+			if(host != request.headers.end())
+			{
+				LOG_INFO << "Host=" << host->second;
+			}
+
+			const auto cookieIt = request.headers.find("Cookie");
+			if(cookieIt != request.headers.end())
+			{
+				const auto sessionId = myhttp::findCookieValue(
+						cookieIt->second, "session_id");
+				if(sessionId)
+				{
+					LOG_INFO << "session_id=" << *sessionId;
+				}
+			}
 
 			myhttp::HttpResponse response;
 			std::string allow;
