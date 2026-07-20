@@ -50,6 +50,51 @@ int main()
 		}
 	});
 	router.addRoute(
+			"POST",
+			"/login",
+			[&sessionManager](const myhttp::HttpRequest& request, myhttp::HttpResponse& response) {
+		const auto contentTypeIt = request.headers.find("Content-Type");
+		if(contentTypeIt == request.headers.end() || contentTypeIt->second != "application/x-www-form-urlencoded")
+		{
+			response.setStatus(415, "Unsupported Media Type");
+			response.setBody("expected application/x-www-form-urlencoded\n");
+			return;
+		}
+		const auto form = myhttp::parseUrlEncodedForm(request.body);
+		if(!form)
+		{
+			response.setStatus(400, "Bad Request");
+			response.setBody("invalid form body\n");
+			return;
+		}
+		const auto usernameIt = form->find("username");
+		const auto passwordIt = form->find("password");
+		if(usernameIt == form->end() || passwordIt == form->end())
+		{
+			response.setStatus(400, "Bad Request");
+			response.setBody("username and password are required\n");
+			return;
+		}
+		if(usernameIt->second != "demo-user" || passwordIt != "123456")
+		{
+			response.setStatus(401, "Unauthorized");
+			response.setBody("invalid username or password\n");
+			return;
+		}
+		try
+		{
+			const std::string sessionId = sessionManager.createSession(usernameIt->second);
+			response.addHeader("Set-Cookie",
+					"session_id=" + sessionId + "; Path=/; HttpOnly; SameSite=Lax");
+			response.setBody("login successful\n");
+		}
+		catch(const std::exception&)
+		{
+			response.setStatus(500, "Internal Server Error");
+			response.setBody("failed to create session\n");
+		}
+			});
+	router.addRoute(
 			"GET",
 			"/me",
 			[&sessionManager](const myhttp::HttpRequest& request, myhttp::HttpResponse& response) {
@@ -72,7 +117,7 @@ int main()
 		if(!userId)
 		{
 			response.setStatus(401, "Unauthorized");
-			response.setBody("missing session\n");
+			response.setBody("Invalid session\n");
 			return;
 		}
 
@@ -98,6 +143,13 @@ int main()
 				"session_id=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax");
 		response.setBody("logout successful\n");
 		});
+	router.addRoute(
+			"POST",
+			"/echo",
+			[](const myhttp::HttpRequest& request, myhttp::HttpResponse& response) {
+		response.setBody("echo: " + request.body + "\n");
+		});
+
 
 	router.addDynamicRoute(
 			"GET",

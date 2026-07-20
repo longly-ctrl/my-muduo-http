@@ -3,6 +3,8 @@
 
 #include <muduo/net/Buffer.h>
 
+#include <exception>
+#include <limits>
 #include <string>
 
 namespace myhttp
@@ -40,8 +42,36 @@ namespace myhttp
 				if(crlf == buffer->peek())
 				{
 					buffer->retrieveUntil(crlf + 2);
-					state_ = ParseState::kGotAll;
-					break;
+					const auto contentLengthIt = request_.headers.find("Content-Length");
+
+					if(contentLengthIt == request_.headers.end())
+					{
+						state_ = ParseState::kGotAll;
+						break;
+					}
+					try
+					{
+						std::size_t parsed = 0;
+						const unsigned long long contentLength = 
+							std::stoull(contentLengthIt->second, &parsed);
+						if(parsed != contentLengthIt->second.size() ||
+								contentLength > std::numeric_limits<std::size_t>::max())
+						{
+							return false;
+						}
+						bodyBytesExpected_ = static_cast<std::size_t>(contentLength);
+					}
+					catch(const std::exception&)
+					{
+						return false;
+					}
+					if(bodyBytesExpected_ == 0)
+					{
+						state_ = ParseState::kGotAll;
+						break;
+					}
+					state_ = ParseState::kBody;
+					continue;
 				}
 
 				std::string line(buffer->peek(), crlf);
@@ -64,6 +94,17 @@ namespace myhttp
 				request_.headers[key] = line.substr(valueStart);
 
 				buffer->retrieveUntil(crlf + 2);
+			}
+			else if(state_ == ParseState::kBody)
+			{
+				if(buffer->readableBytes() < bodyBytesExpected_)
+				{
+					break;
+				}
+				request_.body.assign(buffer->peek(), bodyBytesExpected_);
+				buffer->retrieve(bodyBytesExpected_);
+				state_ = ParseState::kGotAll;
+				break;
 			}
 			else
 			{

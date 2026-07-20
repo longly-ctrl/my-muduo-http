@@ -1,6 +1,7 @@
 #ifndef MY_MUDUO_HTTP_HTTP_CONTEXT_H
 #define MY_MUDUO_HTTP_HTTP_CONTEXT_H
 
+#include <cstddef>
 #include "HttpRequest.h"
 
 namespace muduo
@@ -36,11 +37,13 @@ private:
 	{
 		kRequestLine,
 		kHeaders,
+		kBody,
 		kGotAll
 	};
 
 	ParseState state_=ParseState::kRequestLine;
 	HttpRequest request_;
+	std::size_t bodyBytesExpected_ = 0;
 };
 }
 
