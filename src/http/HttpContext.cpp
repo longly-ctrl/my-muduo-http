@@ -6,9 +6,21 @@
 #include <exception>
 #include <limits>
 #include <string>
+#include <cctype>
 
 namespace myhttp
 {
+	namespace
+	{
+		std::string toLowerAscii(std::string text)
+		{
+			for(char& ch : text)
+			{
+				ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+			}
+			return text;
+		}
+	}
 	bool HttpContext::parseRequest(muduo::net::Buffer* buffer)
 	{
 		bool ok = true;
@@ -42,7 +54,7 @@ namespace myhttp
 				if(crlf == buffer->peek())
 				{
 					buffer->retrieveUntil(crlf + 2);
-					const auto contentLengthIt = request_.headers.find("Content-Length");
+					const auto contentLengthIt = request_.headers.find("content-length");
 
 					if(contentLengthIt == request_.headers.end())
 					{
@@ -83,7 +95,7 @@ namespace myhttp
 					return false;
 				}
 
-				const std::string key = line.substr(0, colon);
+				const std::string key = toLowerAscii(line.substr(0, colon));
 
 				std::size_t valueStart = colon + 1;
 				if(valueStart < line.size() && line[valueStart] == ' ')

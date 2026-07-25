@@ -5,19 +5,56 @@
 #include <muduo/net/TcpConnection.h>
 #include <muduo/base/Timestamp.h>
 #include <muduo/net/Buffer.h>
+
 #include "http/HttpContext.h"
 #include "http/Cookie.h"
+#include "http/Form.h"
 #include "http/SessionManager.h"
 #include "http/HttpResponse.h"
 #include <boost/any.hpp>
 #include "http/Router.h"
 #include "http/StaticFileHandler.h"
+#include "db/MySqlConnection.h"
+#include "db/UserRepository.h"
+#include "security/PasswordHasher.h"
+
 #include <string>
 #include <exception>
+#include <cstdlib>
+#include <iostream>
 
 
 int main()
 {
+	const char* dbPassword = std::getenv("MYHTTP_DB_PASSWORD");
+	if(dbPassword == nullptr || dbPassword[0] == '\0')
+	{
+		std::cerr << "MYHTTP_DB_PASSWORD environment variable is not set\n";
+		return 1;
+	}
+	myhttp::MySqlConnection database;
+	if(!database.connect("127.0.0.1",
+				"myhttp_app",
+				dbPassword,
+				"my_http",
+				3306))
+	{
+		std::cerr << "database connected failed: " << database.lastError() << '\n';
+		return 1;
+	}
+	std::cout << "database connected successful\n";
+
+	myhttp::UserRepository userRepository(database);
+
+	myhttp::PasswordHasher passwordHasher;
+
+	if(!passwordHasher.isReady())
+	{
+		std::cerr << "password hasher initialization failed: "
+			<< passwordHasher.lastError() << '\n';
+		return 1;
+	}
+
 	muduo::net::EventLoop loop;
 	muduo::net::InetAddress listenAddr(8081);
 	myhttp::Router router;
@@ -52,9 +89,13 @@ int main()
 	router.addRoute(
 			"POST",
 			"/login",
-			[&sessionManager](const myhttp::HttpRequest& request, myhttp::HttpResponse& response) {
-		const auto contentTypeIt = request.headers.find("Content-Type");
-		if(contentTypeIt == request.headers.end() || contentTypeIt->second != "application/x-www-form-urlencoded")
+			[&sessionManager,
+			&userRepository,
+			&passwordHasher](const myhttp::HttpRequest& request, myhttp::HttpResponse& response) {
+		const auto contentTypeIt = request.headers.find("content-type");
+		const bool isUrlEncodedForm = contentTypeIt != request.headers.end() &&
+		contentTypeIt->second.substr(0, contentTypeIt->second.find(';')) == "application/x-www-form-urlencoded";
+		if(!isUrlEncodedForm)
 		{
 			response.setStatus(415, "Unsupported Media Type");
 			response.setBody("expected application/x-www-form-urlencoded\n");
@@ -75,15 +116,46 @@ int main()
 			response.setBody("username and password are required\n");
 			return;
 		}
-		if(usernameIt->second != "demo-user" || passwordIt != "123456")
+		myhttp::UserRecord user;
+
+		const auto findResult = userRepository.findByUserName(
+				usernameIt->second,
+				user);
+		if(findResult == myhttp::UserRepository::FindResult::kError)
 		{
+			LOG_ERROR << "login database query failed: "
+				<< userRepository.lastError();
+
+			response.setStatus(500, "Internal Server Error");
+			response.setBody("login failed\n");
+			return;
+		}
+		if(findResult == myhttp::UserRepository::FindResult::kNotFound)
+		{
+			response.setStatus(401, "Unauthorized");
+			response.setBody("invalid username or password\n");
+			return;
+		}
+
+		const bool passwordMatches = passwordHasher.verifyPassword(
+				passwordIt->second, user.passwordHash);
+		if(!passwordMatches)
+		{
+			if(!passwordHasher.lastError().empty())
+			{
+				LOG_ERROR << "password verification failed: "
+					<< passwordHasher.lastError();
+				response.setStatus(500, "Internal Server Error");
+				response.setBody("login failed\n");
+				return;
+			}
 			response.setStatus(401, "Unauthorized");
 			response.setBody("invalid username or password\n");
 			return;
 		}
 		try
 		{
-			const std::string sessionId = sessionManager.createSession(usernameIt->second);
+			const std::string sessionId = sessionManager.createSession(user.username);
 			response.addHeader("Set-Cookie",
 					"session_id=" + sessionId + "; Path=/; HttpOnly; SameSite=Lax");
 			response.setBody("login successful\n");
@@ -98,7 +170,7 @@ int main()
 			"GET",
 			"/me",
 			[&sessionManager](const myhttp::HttpRequest& request, myhttp::HttpResponse& response) {
-		const auto cookieIt = request.headers.find("Cookie");
+		const auto cookieIt = request.headers.find("cookie");
 		if(cookieIt == request.headers.end())
 		{
 			response.setStatus(401, "Unauthorized");
@@ -149,7 +221,38 @@ int main()
 			[](const myhttp::HttpRequest& request, myhttp::HttpResponse& response) {
 		response.setBody("echo: " + request.body + "\n");
 		});
-
+	
+	router.addDynamicRoute(
+			"GET",
+			"/debug/users/:username",
+			[&userRepository](const myhttp::HttpRequest& request, myhttp::HttpResponse& response) {
+		const auto usernameIt = request.params.find("username");
+		if(usernameIt == request.params.end())
+		{
+			response.setStatus(500, "Internal Server Error");
+			response.setBody("missing username parameter\n");
+			return;
+		}
+		myhttp::UserRecord user;
+		const auto result = userRepository.findByUserName(usernameIt->second, user);
+		switch(result)
+		{
+			case myhttp::UserRepository::FindResult::kFound:
+				response.setBody("id = " + std::to_string(user.id) + 
+						"\nusername = " + user.username + "\n");
+				break;
+			case myhttp::UserRepository::FindResult::kNotFound:
+				response.setStatus(404, "Not Found");
+				response.setBody("user not found\n");
+				break;
+			case myhttp::UserRepository::FindResult::kError:
+				LOG_ERROR << "database query failed: "
+					<< userRepository.lastError();
+				response.setStatus(500, "Internal Server Error");
+				response.setBody("database query failed\n");
+				break;
+		}
+			});
 
 	router.addDynamicRoute(
 			"GET",
