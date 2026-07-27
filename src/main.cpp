@@ -11,6 +11,7 @@
 #include "http/Form.h"
 #include "http/SessionManager.h"
 #include "http/HttpResponse.h"
+#include "http/Middleware.h"
 #include <boost/any.hpp>
 #include "http/Router.h"
 #include "http/StaticFileHandler.h"
@@ -58,6 +59,7 @@ int main()
 	muduo::net::EventLoop loop;
 	muduo::net::InetAddress listenAddr(8081);
 	myhttp::Router router;
+	myhttp::MiddlewareChain middlewareChain;
 	myhttp::StaticFileHandler staticFileHandler("static");
 	myhttp::SessionManager sessionManager;
 	router.addRoute(
@@ -222,7 +224,7 @@ int main()
 		response.setBody("echo: " + request.body + "\n");
 		});
 	
-	router.addDynamicRoute(
+/*	router.addDynamicRoute(
 			"GET",
 			"/debug/users/:username",
 			[&userRepository](const myhttp::HttpRequest& request, myhttp::HttpResponse& response) {
@@ -253,7 +255,7 @@ int main()
 				break;
 		}
 			});
-
+*/
 	router.addDynamicRoute(
 			"GET",
 			"/users/:id",
@@ -290,7 +292,7 @@ int main()
 				});
 
 	server.setMessageCallback(
-			[&router](const muduo::net::TcpConnectionPtr& conn,
+			[&router, &middlewareChain](const muduo::net::TcpConnectionPtr& conn,
 				muduo::net::Buffer* buffer,
 				muduo::Timestamp) {
 			auto* context = boost::any_cast<myhttp::HttpContext>(
@@ -341,23 +343,28 @@ int main()
 			}
 
 			myhttp::HttpResponse response;
-			std::string allow;
-			switch(router.dispatch(request, response, allow))
-			{
-				case myhttp::Router::DispatchResult::kHandled:
-					break;
+			middlewareChain.run(request, response, [&router](
+						const myhttp::HttpRequest& routedRequest,
+						myhttp::HttpResponse& routedResponse)
+					{
+						std::string allow;
+						switch(router.dispatch(routedRequest, routedResponse, allow))
+						{
+							case myhttp::Router::DispatchResult::kHandled:
+								break;
 
-				case myhttp::Router::DispatchResult::kMethodNotAllowed:
-					response.setStatus(405, "Method Not Allowed");
-					response.addHeader("Allow", allow);
-					response.setBody("method not allowed\n");
-					break;
+							case myhttp::Router::DispatchResult::kMethodNotAllowed:
+								routedResponse.setStatus(405, "Method Not Allowed");
+								routedResponse.addHeader("Allow", allow);
+								routedResponse.setBody("method not allowed\n");
+								break;
 
-				case myhttp::Router::DispatchResult::kNotFound:
-					response.setStatus(404, "Not Found");
-					response.setBody("not found\n");
-					break;
-			}
+							case myhttp::Router::DispatchResult::kNotFound:
+								routedResponse.setStatus(404, "Not Found");
+								routedResponse.setBody("not found\n");
+								break;
+						}
+					});			
 			const std::string message = response.serialize();
 			conn->send(message);
 			conn->shutdown();

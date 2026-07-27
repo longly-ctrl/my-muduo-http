@@ -25,6 +25,8 @@ add_executable(my_http_server
 	src/http/SessionManager.cpp
 	src/http/StaticFileHandler.cpp
 	src/http/Router.cpp
+	src/http/Middleware.cpp
+	src/http/SecurityHeadersMiddleware.cpp
 	src/db/MySqlConnection.cpp
 	src/db/UserRepository.cpp
 	src/security/PasswordHasher.cpp
@@ -54,4 +56,13 @@ target_include_directories(password_hasher_test PRIVATE
 
 target_link_libraries(password_hasher_test PRIVATE
 	PkgConfig::SODIUM
+	)
+
+add_executable(middleware_test
+	tests/MiddlewareTest.cpp
+	src/http/Middleware.cpp
+	)
+
+target_include_directories(middleware_test PRIVATE
+	${CMAKE_CURRENT_SOURCE_DIR}/include
 	)

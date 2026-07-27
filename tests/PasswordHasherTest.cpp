@@ -14,7 +14,7 @@ int main()
 		return 1;
 	}
 
-	const std::string password = "develpment-password-123";
+	const std::string password = "development-password-123";
 	const auto firstHash = passwordHasher.hashPassword(password);
 
 	if(!firstHash)
