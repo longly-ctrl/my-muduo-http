@@ -5,6 +5,7 @@
 #include <muduo/net/TcpConnection.h>
 #include <muduo/base/Timestamp.h>
 #include <muduo/net/Buffer.h>
+#include <boost/any.hpp>
 
 #include "http/HttpContext.h"
 #include "http/Cookie.h"
@@ -12,9 +13,12 @@
 #include "http/SessionManager.h"
 #include "http/HttpResponse.h"
 #include "http/Middleware.h"
-#include <boost/any.hpp>
 #include "http/Router.h"
 #include "http/StaticFileHandler.h"
+#include "http/SecurityHeadersMiddleware.h"
+#include "http/RequestLoggingMiddleware.h"
+#include "http/ExceptionHandlingMiddleware.h"
+#include "http/AuthenticationMiddleware.h"
 #include "db/MySqlConnection.h"
 #include "db/UserRepository.h"
 #include "security/PasswordHasher.h"
@@ -23,7 +27,7 @@
 #include <exception>
 #include <cstdlib>
 #include <iostream>
-
+//#include <stdexcept>
 
 int main()
 {
@@ -58,16 +62,30 @@ int main()
 
 	muduo::net::EventLoop loop;
 	muduo::net::InetAddress listenAddr(8081);
+
 	myhttp::Router router;
 	myhttp::MiddlewareChain middlewareChain;
 	myhttp::StaticFileHandler staticFileHandler("static");
 	myhttp::SessionManager sessionManager;
+
+	middlewareChain.use(myhttp::makeSecurityHeadersMiddleware());
+	middlewareChain.use(myhttp::makeRequestLoggingMiddleware());
+	middlewareChain.use(myhttp::makeExceptionHandlingMiddleware());
+	middlewareChain.use(myhttp::makeAuthenticationMiddleware(sessionManager, {"/me"}));
+
 	router.addRoute(
 			"GET",
 			"/hello",
 			[](const myhttp::HttpRequest& request, myhttp::HttpResponse& response) {
                 response.setBody("hello muduo\n");
 			});
+/*	router.addRoute(
+			"GET",
+			"/debug/throw",
+			[](const myhttp::HttpRequest&, myhttp::HttpResponse&) {
+		throw std::runtime_error("intentional test exception");
+		});
+		*/
 	router.addRoute(
 			"GET",
 			"/session/new",
@@ -172,30 +190,13 @@ int main()
 			"GET",
 			"/me",
 			[&sessionManager](const myhttp::HttpRequest& request, myhttp::HttpResponse& response) {
-		const auto cookieIt = request.headers.find("cookie");
-		if(cookieIt == request.headers.end())
+		if(!request.authenticatedUser)
 		{
-			response.setStatus(401, "Unauthorized");
-			response.setBody("missing session\n");
+			response.setStatus(500, "Internal Server Error");
+			response.setBody("authentication context missing\n");
 			return;
-		}
-		const auto sessionId = myhttp::findCookieValue(cookieIt->second, "session_id");
-		if(!sessionId)
-		{
-			response.setStatus(401, "Unauthorized");
-			response.setBody("missing session\n");
-			return;
-		}
-
-		const auto userId = sessionManager.findUserId( *sessionId);
-		if(!userId)
-		{
-			response.setStatus(401, "Unauthorized");
-			response.setBody("Invalid session\n");
-			return;
-		}
-
-		response.setBody("current user = " + *userId + "\n");
+			}
+			response.setBody("current user= " + *request.authenticatedUser + "\n");
 		});
 	router.addRoute(
 			"POST",
@@ -320,7 +321,8 @@ int main()
 			}
 
 
-			const auto request = context->request();
+			auto request = context->request();
+			request.clientIp = conn->peerAddress().toIp();
 			LOG_INFO << "method=" << request.method
 				<< " path=" << request.path
 				<< " version=" << request.version;

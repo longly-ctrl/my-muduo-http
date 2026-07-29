@@ -15,6 +15,8 @@ public:
 	void setBody(const std::string& body);
 	void addHeader(const std::string& key, const std::string& value);
 
+	int statusCode() const;
+
 	std::string serialize() const;
 
 private:

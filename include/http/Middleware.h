@@ -14,16 +14,16 @@ namespace myhttp
 	public:
 		using Next = std::function<void()>;
 
-		using Middleware = std::function<void(const HttpRequest&, HttpResponse&, const Next&)>;
+		using Middleware = std::function<void(HttpRequest&, HttpResponse&, const Next&)>;
 
 		using Endpoint = std::function<void(const HttpRequest&, HttpResponse&)>;
 
 		void use(Middleware middleware);
 
-		void run(const HttpRequest& request, HttpResponse& response, const Endpoint& endpoint) const;
+		void run(HttpRequest& request, HttpResponse& response, const Endpoint& endpoint) const;
 
 	private:
-		void runFrom(std::size_t index, const HttpRequest& request,
+		void runFrom(std::size_t index, HttpRequest& request,
 				HttpResponse& response, const Endpoint& endpoint) const;
 
 		std::vector<Middleware> middlewares_;

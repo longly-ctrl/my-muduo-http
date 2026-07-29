@@ -26,6 +26,11 @@ namespace myhttp
 		headers_[key] = value;
 	}
 
+	int HttpResponse::statusCode() const
+	{
+		return statusCode_;
+	}
+
 	std::string HttpResponse::serialize() const
 	{
 		std::string message = "HTTP/1.1 ";

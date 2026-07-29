@@ -12,12 +12,12 @@ namespace myhttp
 		}
 	}
 
-	void MiddlewareChain::run(const HttpRequest& request, HttpResponse& response, const Endpoint& endpoint) const
+	void MiddlewareChain::run(HttpRequest& request, HttpResponse& response, const Endpoint& endpoint) const
 	{
 		runFrom(0, request, response, endpoint);
 	}
 
-	void MiddlewareChain::runFrom(std::size_t index, const HttpRequest& request,
+	void MiddlewareChain::runFrom(std::size_t index, HttpRequest& request,
 			HttpResponse& response, const Endpoint& endpoint) const
 	{
 		if(index >= middlewares_.size())

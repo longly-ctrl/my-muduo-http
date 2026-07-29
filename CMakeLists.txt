@@ -27,6 +27,9 @@ add_executable(my_http_server
 	src/http/Router.cpp
 	src/http/Middleware.cpp
 	src/http/SecurityHeadersMiddleware.cpp
+	src/http/RequestLoggingMiddleware.cpp
+	src/http/ExceptionHandlingMiddleware.cpp
+	src/http/AuthenticationMiddleware.cpp
 	src/db/MySqlConnection.cpp
 	src/db/UserRepository.cpp
 	src/security/PasswordHasher.cpp
@@ -44,6 +47,8 @@ target_link_libraries(my_http_server PRIVATE
 	PkgConfig::MYSQLCLIENT
 	PkgConfig::SODIUM
 	)
+
+enable_testing()
 
 add_executable(password_hasher_test
 	tests/PasswordHasherTest.cpp
@@ -65,4 +70,48 @@ add_executable(middleware_test
 
 target_include_directories(middleware_test PRIVATE
 	${CMAKE_CURRENT_SOURCE_DIR}/include
+	)
+
+add_executable(exception_middleware_test
+	tests/ExceptionHandlingMiddlewareTest.cpp
+	src/http/Middleware.cpp
+	src/http/ExceptionHandlingMiddleware.cpp
+	src/http/HttpResponse.cpp
+	)
+
+target_include_directories(exception_middleware_test PRIVATE
+	${CMAKE_CURRENT_SOURCE_DIR}/include
+	)
+
+add_test(
+	NAME exception_middleware_test
+	COMMAND exception_middleware_test
+	)
+
+add_executable(middleware_next_guard_test
+	tests/MiddlewareNextGuardTest.cpp
+	src/http/Middleware.cpp
+	)
+
+target_include_directories(middleware_next_guard_test PRIVATE
+	${CMAKE_CURRENT_SOURCE_DIR}/include
+	)
+add_test(
+	NAME middleware_next_guard_test
+	COMMAND middleware_next_guard_test
+	)
+
+add_executable(middleware_short_circuit_test
+	tests/MiddlewareShortCircuitTest.cpp
+	src/http/Middleware.cpp
+	src/http/HttpResponse.cpp
+	)
+
+target_include_directories(middleware_short_circuit_test PRIVATE
+	${CMAKE_CURRENT_SOURCE_DIR}/include
+	)
+
+add_test(
+	NAME middleware_short_circuit_test
+	COMMAND middleware_short_circuit_test
 	)
