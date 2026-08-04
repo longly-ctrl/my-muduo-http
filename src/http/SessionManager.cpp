@@ -57,20 +57,25 @@ namespace myhttp
 		std::string SessionManager::createSession(
 				const std::string& userId)
 		{
-			std::string sessionId;
-			do
+			while(true)
 			{
-				sessionId = generateSessionId();
-			}while(sessions_.find(sessionId) != sessions_.end());
+				const std::string sessionId =
+					generateSessionId();
+				std::lock_guard<std::mutex> lock(mutex_);
 
-			sessions_[sessionId] = userId;
-
-			return sessionId;
+				const auto insertResult = sessions_.emplace(
+						sessionId, userId);
+				if(insertResult.second)
+				{
+					return sessionId;
+				}
+			}
 		}
 
 		std::optional<std::string> SessionManager::findUserId(
 				const std::string& sessionId) const 
 		{
+			std::lock_guard<std::mutex> lock(mutex_);
 			const auto it = sessions_.find(sessionId);
 			if(it == sessions_.end())
 			{
@@ -82,6 +87,7 @@ namespace myhttp
 
 		bool SessionManager::destroySession(const std::string& sessionId)
 		{
+			std::lock_guard<std::mutex> lock(mutex_);
 			return sessions_.erase(sessionId) > 0;
 		}
 	}

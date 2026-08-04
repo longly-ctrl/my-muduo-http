@@ -1,6 +1,7 @@
 #ifndef MY_MUDUO_HTTP_SESSION_MANAGER_H
 #define MY_MUDUO_HTTP_SESSION_MANAGER_H
 
+#include <mutex>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -16,6 +17,7 @@ namespace myhttp
 
 		bool destroySession(const std::string& sessionId);
 	private:
+		mutable std::mutex mutex_;
 		std::unordered_map<std::string, std::string> sessions_;
 	};
 	

@@ -19,10 +19,11 @@
 #include "http/RequestLoggingMiddleware.h"
 #include "http/ExceptionHandlingMiddleware.h"
 #include "http/AuthenticationMiddleware.h"
-#include "db/MySqlConnection.h"
+#include "db/MySqlConnectionPool.h"
 #include "db/UserRepository.h"
 #include "security/PasswordHasher.h"
 
+#include <chrono>
 #include <string>
 #include <exception>
 #include <cstdlib>
@@ -37,19 +38,28 @@ int main()
 		std::cerr << "MYHTTP_DB_PASSWORD environment variable is not set\n";
 		return 1;
 	}
-	myhttp::MySqlConnection database;
-	if(!database.connect("127.0.0.1",
-				"myhttp_app",
-				dbPassword,
-				"my_http",
-				3306))
+	myhttp::MySqlConnectionPool::Config databaseConfig;
+	databaseConfig.host = "127.0.0.1";
+	databaseConfig.user = "myhttp_app";
+	databaseConfig.password = dbPassword;
+	databaseConfig.database = "my_http";
+	databaseConfig.port = 3306;
+	databaseConfig.poolSize = 4;
+	myhttp::MySqlConnectionPool databasePool;
+	if(!databasePool.initialize(databaseConfig))
 	{
-		std::cerr << "database connected failed: " << database.lastError() << '\n';
+		std::cerr
+			<< "database connection pool initialization failed: "
+			<< databasePool.lastError()
+			<< '\n';
 		return 1;
 	}
-	std::cout << "database connected successful\n";
-
-	myhttp::UserRepository userRepository(database);
+	std::cout
+		<< "database connection pool initialized: total="
+		<< databasePool.totalSize()
+		<< ", idle="
+		<< databasePool.idleSize()
+		<< '\n';
 
 	myhttp::PasswordHasher passwordHasher;
 
@@ -110,7 +120,7 @@ int main()
 			"POST",
 			"/login",
 			[&sessionManager,
-			&userRepository,
+			&databasePool,
 			&passwordHasher](const myhttp::HttpRequest& request, myhttp::HttpResponse& response) {
 		const auto contentTypeIt = request.headers.find("content-type");
 		const bool isUrlEncodedForm = contentTypeIt != request.headers.end() &&
@@ -203,7 +213,7 @@ int main()
 			"/logout",
 			[&sessionManager](const myhttp::HttpRequest& request, myhttp::HttpResponse& response)
 			{
-		const auto cookieIt = request.headers.find("Cookie");
+		const auto cookieIt = request.headers.find("cookie");
 		if(cookieIt != request.headers.end())
 		{
 			const auto sessionId = myhttp::findCookieValue(cookieIt->second, "session_id");
@@ -333,7 +343,7 @@ int main()
 				LOG_INFO << "Host=" << host->second;
 			}
 
-			const auto cookieIt = request.headers.find("Cookie");
+			const auto cookieIt = request.headers.find("cookie");
 			if(cookieIt != request.headers.end())
 			{
 				const auto sessionId = myhttp::findCookieValue(

@@ -31,6 +31,7 @@ add_executable(my_http_server
 	src/http/ExceptionHandlingMiddleware.cpp
 	src/http/AuthenticationMiddleware.cpp
 	src/db/MySqlConnection.cpp
+	src/db/MySqlConnectionPool.cpp
 	src/db/UserRepository.cpp
 	src/security/PasswordHasher.cpp
 	)
@@ -49,6 +50,11 @@ target_link_libraries(my_http_server PRIVATE
 	)
 
 enable_testing()
+option(
+	MYHTTP_ENABLE_DB_TESTS
+	"Enable tests that require a live MYSQL server"
+	OFF
+	)
 
 add_executable(password_hasher_test
 	tests/PasswordHasherTest.cpp
@@ -115,3 +121,61 @@ add_test(
 	NAME middleware_short_circuit_test
 	COMMAND middleware_short_circuit_test
 	)
+
+add_executable(authentication_middleware_test
+	tests/AuthenticationMiddlewareTest.cpp
+	src/http/Middleware.cpp
+	src/http/AuthenticationMiddleware.cpp
+	src/http/Cookie.cpp
+	src/http/SessionManager.cpp
+	src/http/HttpResponse.cpp
+	)
+
+target_include_directories(authentication_middleware_test PRIVATE
+	${CMAKE_CURRENT_SOURCE_DIR}/include
+	)
+
+add_test(
+	NAME authentication_middleware_test
+	COMMAND authentication_middleware_test
+	)
+
+add_executable(session_manager_concurrency_test
+	tests/SessionManagerConcurrencyTest.cpp
+	src/http/SessionManager.cpp
+	)
+
+target_include_directories(session_manager_concurrency_test PRIVATE
+	${CMAKE_CURRENT_SOURCE_DIR}/include
+	)
+
+target_link_libraries(session_manager_concurrency_test PRIVATE
+	Threads::Threads
+	)
+
+add_test(
+	NAME session_manager_concurrency_test
+	COMMAND session_manager_concurrency_test
+	)
+
+add_executable(mysql_connection_pool_test
+	tests/MySqlConnectionPoolTest.cpp
+	src/db/MySqlConnection.cpp
+	src/db/MySqlConnectionPool.cpp
+	)
+
+target_include_directories(mysql_connection_pool_test PRIVATE
+	${CMAKE_CURRENT_SOURCE_DIR}/include
+	)
+
+target_link_libraries(mysql_connection_pool_test PRIVATE
+	PkgConfig::MYSQLCLIENT
+	Threads::Threads
+	)
+
+if(MYHTTP_ENABLE_DB_TESTS)
+	add_test(
+		NAME mysql_connection_pool_test
+		COMMAND mysql_connection_pool_test
+		)
+endif()
