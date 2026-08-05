@@ -61,12 +61,13 @@ int main()
 		<< databasePool.idleSize()
 		<< '\n';
 
-	myhttp::PasswordHasher passwordHasher;
+	myhttp::PasswordHasher passwordHasherStartupCheck;
 
-	if(!passwordHasher.isReady())
+	if(!passwordHasherStartupCheck.isReady())
 	{
-		std::cerr << "password hasher initialization failed: "
-			<< passwordHasher.lastError() << '\n';
+		std::cerr 
+			<< "password hasher initialization failed: "
+			<< passwordHasherStartupCheck.lastError() << '\n';
 		return 1;
 	}
 
@@ -120,8 +121,7 @@ int main()
 			"POST",
 			"/login",
 			[&sessionManager,
-			&databasePool,
-			&passwordHasher](const myhttp::HttpRequest& request, myhttp::HttpResponse& response) {
+			&databasePool](const myhttp::HttpRequest& request, myhttp::HttpResponse& response) {
 		const auto contentTypeIt = request.headers.find("content-type");
 		const bool isUrlEncodedForm = contentTypeIt != request.headers.end() &&
 		contentTypeIt->second.substr(0, contentTypeIt->second.find(';')) == "application/x-www-form-urlencoded";
@@ -146,6 +146,19 @@ int main()
 			response.setBody("username and password are required\n");
 			return;
 		}
+		auto connectionLease = 
+			databasePool.acquire(std::chrono::milliseconds(500));
+		if(!connectionLease)
+		{
+			LOG_ERROR
+				<< "login could not acquire database connection: "
+				<< databasePool.lastError();
+			response.setStatus(503, "Service Unavailable");
+			response.setBody("database is temporarily busy\n");
+			return;
+		}
+		myhttp::UserRepository userRepository(**connectionLease);
+
 		myhttp::UserRecord user;
 
 		const auto findResult = userRepository.findByUserName(
@@ -166,7 +179,16 @@ int main()
 			response.setBody("invalid username or password\n");
 			return;
 		}
-
+		thread_local myhttp::PasswordHasher passwordHasher;
+		if(!passwordHasher.isReady())
+		{
+			LOG_ERROR
+				<< "password hasher initialization failed: "
+				<< passwordHasher.lastError();
+			response.setStatus(500, "Internal Server Error");
+			response.setBody("login failed\n");
+			return;
+		}
 		const bool passwordMatches = passwordHasher.verifyPassword(
 				passwordIt->second, user.passwordHash);
 		if(!passwordMatches)
@@ -290,6 +312,7 @@ int main()
 
 
 	muduo::net::TcpServer server(&loop, listenAddr, "MyHttpServer");
+	server.setThreadNum(4);
 
 	server.setConnectionCallback(
 			[](const muduo::net::TcpConnectionPtr& conn) {

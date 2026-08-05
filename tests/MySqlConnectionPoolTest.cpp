@@ -1,5 +1,7 @@
 #include "db/MySqlConnectionPool.h"
 
+#include <atomic>
+#include <thread>
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
@@ -109,6 +111,69 @@ int main()
 		return 1;
 	}
 
-	std::cout << "mysql connection pool test passed" << std::endl;
+	constexpr std::size_t workerCount = 8;
+	constexpr std::size_t acquisitionsPerWorker = 100;
+	std::atomic<bool> concurrentFailure{false};
+	std::atomic<std::size_t> completedAcquisitions{0};
+	std::vector<std::thread> workers;
+	workers.reserve(workerCount);
+	for(std::size_t workerIndex = 0; workerIndex < workerCount; ++workerIndex)
+	{
+		workers.emplace_back([&pool,
+				&concurrentFailure,
+				&completedAcquisitions]()
+		{
+			for(std::size_t iteration = 0; iteration < acquisitionsPerWorker; ++iteration)
+			{
+				auto lease = pool.acquire(std::chrono::seconds(2));
+				if(!lease || !(*lease)->isConnected())
+				{
+					concurrentFailure.store(true);
+					return;
+				}
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+				completedAcquisitions.fetch_add(1);
+			}
+		});
+	}
+
+	for(auto& worker : workers)
+	{
+		worker.join();
+	}
+	const std::size_t expectedAcquisitions = workerCount * acquisitionsPerWorker;
+	if(concurrentFailure.load())
+	{
+		std::cerr << "concurrent connection pool test failed: completed="
+			<< completedAcquisitions.load()
+			<< ", expected="
+			<< expectedAcquisitions << std::endl;
+		return 1;
+	}
+	if(completedAcquisitions.load() != expectedAcquisitions)
+	{
+		std::cerr 
+			<< "unexpected acquisition count: completed="
+			<< completedAcquisitions.load()
+			<< ", expected="
+			<< expectedAcquisitions << std::endl;
+		return 1;
+	}	
+	if(pool.idleSize() != pool.totalSize())
+	{
+		std::cerr
+			<< "connections were lost after concurrent test: total="
+			<< pool.totalSize()
+			<< ", idle="
+			<< pool.idleSize() << std::endl;
+		return 1;
+	}
+	std::cout 
+		<< "concurrent acquisitions completed="
+		<< completedAcquisitions.load()
+		<< std::endl;
+	std::cout 
+		<< "mysql connection pool test passed"
+		<< std::endl;
 	return 0;
 }
