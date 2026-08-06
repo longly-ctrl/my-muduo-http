@@ -7,6 +7,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(Threads REQUIRED)
+find_package(OpenSSL REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(MYSQLCLIENT REQUIRED IMPORTED_TARGET mysqlclient)
 pkg_check_modules(SODIUM REQUIRED IMPORTED_TARGET libsodium)
@@ -34,6 +35,7 @@ add_executable(my_http_server
 	src/db/MySqlConnectionPool.cpp
 	src/db/UserRepository.cpp
 	src/security/PasswordHasher.cpp
+	src/tls/TlsContext.cpp
 	)
 
 target_include_directories(my_http_server PRIVATE
@@ -45,6 +47,8 @@ target_link_libraries(my_http_server PRIVATE
 	${MUDUO_NET_LIBRARY}
 	${MUDUO_BASE_LIBRARY}
 	Threads::Threads
+	OpenSSL::SSL
+	OpenSSL::Crypto
 	PkgConfig::MYSQLCLIENT
 	PkgConfig::SODIUM
 	)
