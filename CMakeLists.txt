@@ -36,6 +36,7 @@ add_executable(my_http_server
 	src/db/UserRepository.cpp
 	src/security/PasswordHasher.cpp
 	src/tls/TlsContext.cpp
+	src/tls/TlsSession.cpp
 	)
 
 target_include_directories(my_http_server PRIVATE
@@ -53,6 +54,17 @@ target_link_libraries(my_http_server PRIVATE
 	PkgConfig::SODIUM
 	)
 
+add_executable(tls_context_test
+	tests/TlsContextTest.cpp
+	src/tls/TlsContext.cpp
+	)
+target_include_directories(tls_context_test PRIVATE
+	${CMAKE_CURRENT_SOURCE_DIR}/include
+	)
+target_link_libraries(tls_context_test PRIVATE
+	OpenSSL::SSL
+	OpenSSL::Crypto
+	)
 enable_testing()
 option(
 	MYHTTP_ENABLE_DB_TESTS
@@ -183,3 +195,16 @@ if(MYHTTP_ENABLE_DB_TESTS)
 		COMMAND mysql_connection_pool_test
 		)
 endif()
+
+add_executable(tls_session_test 
+	tests/TlsSessionTest.cpp
+	src/tls/TlsContext.cpp
+	src/tls/TlsSession.cpp
+	)
+target_include_directories(tls_session_test PRIVATE
+	${CMAKE_CURRENT_SOURCE_DIR}/include
+	)
+target_link_libraries(tls_session_test PRIVATE
+	OpenSSL::SSL
+	OpenSSL::Crypto
+	)

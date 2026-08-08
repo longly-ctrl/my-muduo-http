@@ -12,3 +12,4 @@ compile_commands.json
 
 *.pem
 *.key
+/certs/dev/*.cet
