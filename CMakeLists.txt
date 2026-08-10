@@ -37,6 +37,7 @@ add_executable(my_http_server
 	src/security/PasswordHasher.cpp
 	src/tls/TlsContext.cpp
 	src/tls/TlsSession.cpp
+	src/tls/TlsConnectionState.cpp
 	)
 
 target_include_directories(my_http_server PRIVATE
@@ -205,6 +206,26 @@ target_include_directories(tls_session_test PRIVATE
 	${CMAKE_CURRENT_SOURCE_DIR}/include
 	)
 target_link_libraries(tls_session_test PRIVATE
+	OpenSSL::SSL
+	OpenSSL::Crypto
+	)
+
+add_executable(tls_connection_state_test
+	tests/TlsConnectionStateTest.cpp
+	src/tls/TlsContext.cpp
+	src/tls/TlsSession.cpp
+	src/tls/TlsConnectionState.cpp
+	src/http/HttpContext.cpp
+	src/http/HttpRequestParser.cpp
+	)
+target_include_directories(tls_connection_state_test PRIVATE
+	${CMAKE_CURRENT_SOURCE_DIR}/include
+	${MUDUO_INCLUDE_DIR}
+	)
+target_link_libraries(tls_connection_state_test PRIVATE
+	${MUDUO_NET_LIBRARY}
+	${MUDUO_BASE_LIBRARY}
+	Threads::Threads
 	OpenSSL::SSL
 	OpenSSL::Crypto
 	)

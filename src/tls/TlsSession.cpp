@@ -166,7 +166,7 @@ namespace myhttp
 	std::string TlsSession::takeEncryptedOutput()
 	{
 		lastError_.clear();
-		if(ssl_ = nullptr)
+		if(ssl_ == nullptr)
 		{
 			lastError_ = "TLS session is not ready";
 			return {};
