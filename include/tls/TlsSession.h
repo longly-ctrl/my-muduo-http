@@ -18,6 +18,20 @@ namespace myhttp
 			kNeedMoreData,
 			kError
 		};
+		enum class ReadResult
+		{
+			kData,
+			kNeedMoreData,
+			kClosed,
+			kError
+		};
+		enum class ShutdownResult
+		{
+			kFinished,
+			kSent,
+			kNeedMoreData,
+			kError
+		};
 		explicit TlsSession(const TlsContext& context);
 		~TlsSession();
 
@@ -33,6 +47,9 @@ namespace myhttp
 		bool feedEncrypted(const char* data, std::size_t length);
 
 		HandshakeResult advanceHandshake();
+		ReadResult readPlaintext(std::string& plaintext);
+		bool writePlaintext(const std::string& plaintext);
+		ShutdownResult beginShutdown();
 		std::string takeEncryptedOutput();
 
 		const std::string& lastError() const noexcept;

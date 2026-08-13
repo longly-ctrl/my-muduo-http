@@ -22,12 +22,15 @@
 #include "db/MySqlConnectionPool.h"
 #include "db/UserRepository.h"
 #include "security/PasswordHasher.h"
+#include "tls/TlsContext.h"
+#include "tls/TlsConnectionState.h"
 
 #include <chrono>
 #include <string>
 #include <exception>
 #include <cstdlib>
 #include <iostream>
+#include <memory>
 //#include <stdexcept>
 
 int main()
@@ -70,6 +73,33 @@ int main()
 			<< passwordHasherStartupCheck.lastError() << '\n';
 		return 1;
 	}
+
+	const char* tlsCertificateFile = std::getenv("MYHTTP_TLS_CERT_FILE");
+	const char* tlsPrivateKeyFile = std::getenv("MYHTTP_TLS_KEY_FILE");
+	if(tlsCertificateFile == nullptr || tlsCertificateFile[0] == '\0')
+	{
+		std::cerr 
+			<< "MYHTTP_TLS_CERT_FILE "
+			<< "environment variable is not set\n";
+		return 1;
+	}
+	if(tlsPrivateKeyFile == nullptr || tlsPrivateKeyFile[0] == '\0')
+	{
+		std::cerr
+			<< "MYHTTP_TLS_KEY_FILE "
+			<< "environment variable is not set\n";
+		return 1;
+	}
+
+	myhttp::TlsContext tlsContext;
+	if(!tlsContext.initialize(tlsCertificateFile, tlsPrivateKeyFile))
+	{
+		std::cerr
+			<< "TLS context initialization failed "
+			<< tlsContext.lastError() << '\n';
+		return 1;
+	}
+	std::cout << "TLS context initialized\n";
 
 	muduo::net::EventLoop loop;
 	muduo::net::InetAddress listenAddr(8081);
@@ -315,10 +345,24 @@ int main()
 	server.setThreadNum(4);
 
 	server.setConnectionCallback(
-			[](const muduo::net::TcpConnectionPtr& conn) {
+			[&tlsContext](const muduo::net::TcpConnectionPtr& conn) {
 			if(conn->connected())
 			{
-				conn->setContext(myhttp::HttpContext{});
+				auto state = std::make_shared<myhttp::TlsConnectionState>(tlsContext);
+				if(!state->isReady())
+				{
+					LOG_ERROR
+						<< conn->name()
+						<< " failed to create TLS state: "
+						<< state->tlsSession().lastError();
+					conn->shutdown();
+					return;
+				}
+				conn->setContext(state);
+				LOG_INFO
+					<< conn->name()
+					<< " TLS connection state created";
+			
 			}
 
 			LOG_INFO << conn->name()
@@ -329,22 +373,84 @@ int main()
 			[&router, &middlewareChain](const muduo::net::TcpConnectionPtr& conn,
 				muduo::net::Buffer* buffer,
 				muduo::Timestamp) {
-			auto* context = boost::any_cast<myhttp::HttpContext>(
+			auto* stateHolder = boost::any_cast<std::shared_ptr<myhttp::TlsConnectionState>>(
 					conn->getMutableContext());
-			if(context == nullptr)
+			if(stateHolder == nullptr || !(*stateHolder))
 			{
-				LOG_ERROR << conn->name() << " has not HttpContext";
+				LOG_ERROR
+					<< conn->name()
+					<< " has not TLS connection state";
 				conn->shutdown();
 				return;
 			}
+			myhttp::TlsConnectionState& state = *(*stateHolder);
+			if(!state.tlsSession().handshakeFinished())
+			{
+				std::string encryptedOutput;
+				const auto handshakeResult = state.processHandshake(
+						buffer, encryptedOutput);
+				if(!encryptedOutput.empty())
+				{
+					conn->send(encryptedOutput);
+				}
+				if(handshakeResult == myhttp::TlsSession::HandshakeResult::kError)
+				{
+					LOG_ERROR
+						<< conn->name()
+						<< "TLS handshake failed: "
+						<< state.lastError();
+					conn->shutdown();
+					return;
+				}
+				if(handshakeResult == myhttp::TlsSession::HandshakeResult::kNeedMoreData)
+				{
+					return;
+				}
+				LOG_INFO
+					<< conn->name()
+					<< "TLS handshake finished";
+			}
+			const auto readResult = state.processApplicationData(buffer);
+			if(readResult == myhttp::TlsSession::ReadResult::kError)
+			{
+				LOG_ERROR
+					<< conn->name()
+					<< " TLS application data read failed: "
+					<< state.lastError();
+				conn->shutdown();
+				return;
+			}
+			if(readResult == myhttp::TlsSession::ReadResult::kClosed)
+			{
+				LOG_INFO
+					<< conn->name()
+					<< " received TLS close_notify";
+				conn->shutdown();
+				return;
+			}
+			myhttp::HttpContext* context = &state.httpContext();
+			
 
-			if(!context->parseRequest(buffer))
+			if(!context->parseRequest(&state.plaintextBuffer()))
 			{
 				myhttp::HttpResponse response;
 				response.setStatus(400, "Bad Request");
+				response.setBody("bad request");
 
 				const std::string message = response.serialize();
-				conn->send(message);
+				std::string encryptedResponse;
+				if(!state.encryptApplicationData(message, encryptedResponse))
+				{
+					LOG_ERROR
+						<< conn->name()
+						<< " failed to encrypt "
+						<< "400 response: "
+						<< state.lastError();
+					conn->shutdown();
+					return;
+				}
+
+				conn->send(encryptedResponse);
 				conn->shutdown();
 				return;
 			}
@@ -401,7 +507,25 @@ int main()
 						}
 					});			
 			const std::string message = response.serialize();
-			conn->send(message);
+			std::string encryptedResponse;
+			if(!state.encryptApplicationData(message, encryptedResponse))
+			{
+				LOG_ERROR
+					<< conn->name()
+					<< " failed to encrypted HTTP response: "
+					<< state.lastError();
+				conn->shutdown();
+				return;
+			}
+			LOG_INFO
+				<< conn->name()
+				<< " sending encrypted HTTP resonse: "
+				<< "plaintextBytes="
+				<< message.size()
+				<< ", encryptedBytes="
+				<< encryptedResponse.size();
+
+			conn->send(encryptedResponse);
 			conn->shutdown();
 
 			});

@@ -163,6 +163,127 @@ namespace myhttp
 		return HandshakeResult::kError;
 	}
 
+	TlsSession::ReadResult TlsSession::readPlaintext(std::string& plaintext)
+	{
+		lastError_.clear();
+		plaintext.clear();
+		if(ssl_ == nullptr)
+		{
+			lastError_ = "TLS session is not ready";
+			return ReadResult::kError;
+		}
+		if(!handshakeFinished())
+		{
+			lastError_ = "cannot read TLS application data "
+				"before handshake finishes";
+			return ReadResult::kError;
+		}
+		std::array<char, 4096> buffer{};
+		while(true)
+		{
+			ERR_clear_error();
+			const int bytesRead = SSL_read(
+					ssl_,
+					buffer.data(),
+					static_cast<int>(buffer.size()));
+			if(bytesRead > 0)
+			{
+				plaintext.append(buffer.data(),
+						static_cast<std::size_t>(bytesRead));
+				continue;
+			}
+			const int sslError = SSL_get_error(ssl_, bytesRead);
+			if(sslError == SSL_ERROR_WANT_READ || sslError == SSL_ERROR_WANT_WRITE)
+			{
+				if(plaintext.empty())
+				{
+					return ReadResult::kNeedMoreData;
+				}
+				return ReadResult::kData;
+			}
+			if(sslError == SSL_ERROR_ZERO_RETURN)
+			{
+				if(plaintext.empty())
+				{
+					return ReadResult::kClosed;
+				}
+				return ReadResult::kData;
+			}
+			lastError_ = makeOpenSslError("SSL_read") + ", SSL error code=" 
+				+ std::to_string(sslError);
+			return ReadResult::kError;
+		}
+	}
+
+	bool TlsSession::writePlaintext(const std::string& plaintext)
+	{
+		lastError_.clear();
+		if(ssl_ == nullptr)
+		{
+			lastError_ = "TLS session is not ready";
+			return false;
+		}
+		if(!handshakeFinished())
+		{
+			lastError_ = "cannot write TLS application data "
+				"before handshake finishes";
+			return false;
+		}
+		if(plaintext.empty())
+		{
+			return true;
+		}
+		std::size_t offset = 0;
+		while(offset < plaintext.size())
+		{
+			const std::size_t remaining = plaintext.size() - offset;
+			const int chunkSize = static_cast<int>(std::min(remaining, static_cast<std::size_t>(INT_MAX)));
+			ERR_clear_error();
+			const int bytesWritten = SSL_write(ssl_, plaintext.data() + offset, chunkSize);
+			if(bytesWritten < 0)
+			{
+				const int sslError = SSL_get_error(ssl_, bytesWritten);
+				lastError_ = makeOpenSslError("SSL_write") + ", SSL error code=" + std::to_string(sslError);
+				return false;
+			}
+			offset += static_cast<std::size_t>(bytesWritten);
+		}
+		return true;
+	}
+
+	TlsSession::ShutdownResult TlsSession::beginShutdown()
+	{
+		lastError_.clear();
+		if(ssl_ = nullptr)
+		{
+			lastError_ = "TLS seesion is not ready";
+			return ShutdownResult::kError;
+		}
+		if(!handshakeFinished())
+		{
+			lastError_ = "cannot shut down TLS session "
+				"before handshake finishes";
+			return ShutdownResult::kError;
+		}
+		ERR_clear_error();
+		const int result = SSL_shutdown(ssl_);
+		if(result == 1)
+		{
+			return ShutdownResult::kFinished;
+		}
+		if(result == 0)
+		{
+			return ShutdownResult::kSent;
+		}
+		const int sslError = SSL_get_error(ssl_, result);
+		if(sslError == SSL_ERROR_WANT_READ || sslError == SSL_ERROR_WANT_WRITE)
+		{
+			return ShutdownResult::kNeedMoreData;
+		}
+		lastError_ = makeOpenSslError("SSL_shutdown") + ", SSL error code=" + std::to_string(sslError);
+		return ShutdownResult::kError;
+	}
+
 	std::string TlsSession::takeEncryptedOutput()
 	{
 		lastError_.clear();

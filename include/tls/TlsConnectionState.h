@@ -5,6 +5,8 @@
 
 #include <muduo/net/Buffer.h>
 
+#include <string>
+
 namespace myhttp
 {
 	class TlsContext;
@@ -30,10 +32,24 @@ namespace myhttp
 
 		muduo::net::Buffer& plaintextBuffer() noexcept;
 
+		TlsSession::HandshakeResult processHandshake(
+				muduo::net::Buffer* networkBuffer,
+				std::string& encryptedOutput);
+
+		TlsSession::ReadResult processApplicationData(
+				muduo::net::Buffer* networkBuffer);
+
+		bool encryptApplicationData(const std::string& plaintext, std::string& encryptedOutput);
+
+		bool beginTlsShutdown(std::string& encryptedOutput);
+
+		const std::string& lastError() const noexcept;
+
 	private:
 		TlsSession tlsSession_;
 		HttpContext httpContext_;
 		muduo::net::Buffer plaintextBuffer_;
+		std::string lastError_;
 	};
 }
 
