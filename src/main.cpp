@@ -450,6 +450,22 @@ int main()
 					return;
 				}
 
+				std::string shutdownOutput;
+				if(!state.beginTlsShutdown(shutdownOutput))
+				{
+					LOG_ERROR
+						<< conn->name()
+						<< " failed to begin TLS shutdown: "
+						<< state.lastError();
+				}
+				else
+				{
+					LOG_INFO
+						<< conn->name()
+						<< " TLS close_notify bytes="
+						<< shutdownOutput.size();
+					encryptedResponse.append(shutdownOutput);
+				}
 				conn->send(encryptedResponse);
 				conn->shutdown();
 				return;
@@ -525,8 +541,24 @@ int main()
 				<< ", encryptedBytes="
 				<< encryptedResponse.size();
 
+			std::string shutdownOutput;
+			if(!state.beginTlsShutdown(shutdownOutput))
+			{
+				LOG_ERROR
+					<< conn->name()
+					<< " failed to begin TLs shutdown: "
+					<< state.lastError();
+			}
+			else
+			{
+				LOG_INFO
+					<< conn->name()
+					<< " TLS close_notify bytes="
+					<< shutdownOutput.size();
+				encryptedResponse.append(shutdownOutput);
+			}
 			conn->send(encryptedResponse);
-			conn->shutdown();
+			conn->shutdown(); 
 
 			});
 

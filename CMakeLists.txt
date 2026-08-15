@@ -229,3 +229,53 @@ target_link_libraries(tls_connection_state_test PRIVATE
 	OpenSSL::SSL
 	OpenSSL::Crypto
 	)
+
+add_executable(tls_round_trip_test
+	tests/TlsRoundTripTest.cpp
+	src/http/HttpContext.cpp
+	src/http/HttpRequestParser.cpp
+	src/tls/TlsContext.cpp
+	src/tls/TlsSession.cpp
+	src/tls/TlsConnectionState.cpp
+	)
+target_include_directories(tls_round_trip_test PRIVATE
+	${PROJECT_SOURCE_DIR}/include
+	)
+target_link_libraries(tls_round_trip_test PRIVATE
+	muduo_net
+	muduo_base
+	OpenSSL::SSL
+	OpenSSL::Crypto
+	Threads::Threads
+	)
+#查找openssl命令行程序，找用于生成测试证书的openssl可执行程序
+find_program(
+	OPENSSL_EXECUTABLE #保存查找结果
+	NAMES openssl
+	REQUIRED
+	)
+add_test(
+	NAME tls_round_trip_test
+	COMMAND
+		${CMAKE_COMMAND}
+
+		#$<TARGET_FILE:...> 会在构建后展开成测试程序的绝对路径
+		"-DTEST_EXECUTABLE=$<TARGET_FILE:tls_round_trip_test>"
+
+		#把openssl可执行程序交给测试脚本
+		"-DOPENSSL_EXECUTABLE=${OPENSSL_EXECUTABLE}"
+
+		#临时证书只生成在build/tls-round-trip-test中
+		"-DTEST_WORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/tls-round-trip-test"
+
+		#使用-P运行CMake脚本
+		-P
+		"${CMAKE_CURRENT_SOURCE_DIR}/tests/RunTlsRoundTripTest.cmake"
+)
+
+#如果测试超过15s未结束，CTest主动终止，能发现TLS握手死循环或SSL_write零进度循环
+set_tests_properties(
+	tls_round_trip_test
+	PROPERTIES
+		TIMEOUT 15
+)

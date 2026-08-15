@@ -240,7 +240,7 @@ namespace myhttp
 			const int chunkSize = static_cast<int>(std::min(remaining, static_cast<std::size_t>(INT_MAX)));
 			ERR_clear_error();
 			const int bytesWritten = SSL_write(ssl_, plaintext.data() + offset, chunkSize);
-			if(bytesWritten < 0)
+			if(bytesWritten <= 0)
 			{
 				const int sslError = SSL_get_error(ssl_, bytesWritten);
 				lastError_ = makeOpenSslError("SSL_write") + ", SSL error code=" + std::to_string(sslError);
@@ -254,7 +254,7 @@ namespace myhttp
 	TlsSession::ShutdownResult TlsSession::beginShutdown()
 	{
 		lastError_.clear();
-		if(ssl_ = nullptr)
+		if(ssl_ == nullptr)
 		{
 			lastError_ = "TLS seesion is not ready";
 			return ShutdownResult::kError;
