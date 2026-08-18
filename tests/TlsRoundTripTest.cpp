@@ -91,6 +91,29 @@ int main(int argc, char* argv[])
 			<< '\n';
 		return 2;
 	}
+	SSL_CTX* nativeServerContext = serverContext.nativeHandle();
+	if(nativeServerContext == nullptr)
+	{
+		std::cerr << "server native SSL_CTX is null\n";
+		return 201;
+	}
+	const int minimumProtocolVersion = SSL_CTX_get_min_proto_version(nativeServerContext);
+	if(minimumProtocolVersion != TLS1_2_VERSION)
+	{
+		std::cerr
+			<< "unexpected minimum TLS version: "
+			<< minimumProtocolVersion
+			<< ", expected: "
+			<< TLS1_2_VERSION
+			<< '\n';
+		return 202;
+	}
+	const auto tlsOptions = SSL_CTX_get_options(nativeServerContext);
+	if((tlsOptions & SSL_OP_NO_COMPRESSION) == 0)
+	{
+		std::cerr << "TLS compression is not disabled\n";
+		return 203;
+	}
 	//2.创建服务端单链接TLS状态
 	myhttp::TlsConnectionState serverState(serverContext);
 	if(!serverState.isReady())

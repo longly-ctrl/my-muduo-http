@@ -38,6 +38,7 @@ add_executable(my_http_server
 	src/tls/TlsContext.cpp
 	src/tls/TlsSession.cpp
 	src/tls/TlsConnectionState.cpp
+	src/tls/TlsResponseSender.cpp
 	)
 
 target_include_directories(my_http_server PRIVATE
@@ -155,6 +156,25 @@ target_include_directories(authentication_middleware_test PRIVATE
 add_test(
 	NAME authentication_middleware_test
 	COMMAND authentication_middleware_test
+	)
+
+add_executable(http_header_normalization_test
+	tests/HttpHeaderNormalizationTest.cpp
+	src/http/HttpContext.cpp
+	src/http/HttpRequestParser.cpp
+	)
+target_include_directories(http_header_normalization_test PRIVATE
+	${CMAKE_CURRENT_SOURCE_DIR}/include
+	${MUDUO_INCLUDE_DIR}
+	)
+target_link_libraries(http_header_normalization_test PRIVATE
+	${MUDUO_NET_LIBRARY}
+	${MUDUO_BASE_LIBRARY}
+	Threads::Threads
+	)
+add_test(
+	NAME http_header_normalization_test
+	COMMAND http_header_normalization_test
 	)
 
 add_executable(session_manager_concurrency_test

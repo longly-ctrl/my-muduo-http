@@ -24,6 +24,7 @@
 #include "security/PasswordHasher.h"
 #include "tls/TlsContext.h"
 #include "tls/TlsConnectionState.h"
+#include "tls/TlsResponseSender.h"
 
 #include <chrono>
 #include <string>
@@ -438,36 +439,18 @@ int main()
 				response.setBody("bad request");
 
 				const std::string message = response.serialize();
-				std::string encryptedResponse;
-				if(!state.encryptApplicationData(message, encryptedResponse))
+				std::string tlsError;
+				if(!myhttp::sendTlsResponseAndShutdown(
+							conn,
+							state,
+							message,
+							tlsError))
 				{
 					LOG_ERROR
 						<< conn->name()
-						<< " failed to encrypt "
-						<< "400 response: "
-						<< state.lastError();
-					conn->shutdown();
-					return;
+						<< " failed to send 400 TLS response: "
+						<< tlsError;
 				}
-
-				std::string shutdownOutput;
-				if(!state.beginTlsShutdown(shutdownOutput))
-				{
-					LOG_ERROR
-						<< conn->name()
-						<< " failed to begin TLS shutdown: "
-						<< state.lastError();
-				}
-				else
-				{
-					LOG_INFO
-						<< conn->name()
-						<< " TLS close_notify bytes="
-						<< shutdownOutput.size();
-					encryptedResponse.append(shutdownOutput);
-				}
-				conn->send(encryptedResponse);
-				conn->shutdown();
 				return;
 			}
 			if(!context->gotAll())
@@ -482,7 +465,7 @@ int main()
 				<< " path=" << request.path
 				<< " version=" << request.version;
 
-			const auto host = request.headers.find("Host");
+			const auto host = request.headers.find("host");
 			if(host != request.headers.end())
 			{
 				LOG_INFO << "Host=" << host->second;
@@ -523,43 +506,24 @@ int main()
 						}
 					});			
 			const std::string message = response.serialize();
-			std::string encryptedResponse;
-			if(!state.encryptApplicationData(message, encryptedResponse))
-			{
-				LOG_ERROR
-					<< conn->name()
-					<< " failed to encrypted HTTP response: "
-					<< state.lastError();
-				conn->shutdown();
-				return;
-			}
 			LOG_INFO
 				<< conn->name()
-				<< " sending encrypted HTTP resonse: "
+				<< " sending HTTP response through TLS: "
 				<< "plaintextBytes="
-				<< message.size()
-				<< ", encryptedBytes="
-				<< encryptedResponse.size();
+				<< message.size();
 
-			std::string shutdownOutput;
-			if(!state.beginTlsShutdown(shutdownOutput))
+			std::string tlsError;
+			if(!myhttp::sendTlsResponseAndShutdown(
+						conn,
+						state,
+						message,
+						tlsError))
 			{
 				LOG_ERROR
 					<< conn->name()
-					<< " failed to begin TLs shutdown: "
-					<< state.lastError();
+					<< " failed to send TLS response: "
+					<< tlsError;
 			}
-			else
-			{
-				LOG_INFO
-					<< conn->name()
-					<< " TLS close_notify bytes="
-					<< shutdownOutput.size();
-				encryptedResponse.append(shutdownOutput);
-			}
-			conn->send(encryptedResponse);
-			conn->shutdown(); 
-
 			});
 
 	server.start();
