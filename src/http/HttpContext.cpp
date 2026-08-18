@@ -12,6 +12,7 @@ namespace myhttp
 {
 	namespace
 	{
+		constexpr std::size_t kMaxRequestBodyBytes = 1024 * 1024;
 		std::string toLowerAscii(std::string text)
 		{
 			for(char& ch : text)
@@ -184,6 +185,11 @@ namespace myhttp
 						{
 							return false;
 						}
+						if(contentLength > static_cast<unsigned long long>(
+									kMaxRequestBodyBytes))
+						{
+							return false;
+						}
 						bodyBytesExpected_ = static_cast<std::size_t>(contentLength);
 					}
 					catch(const std::exception&)
@@ -256,5 +262,6 @@ namespace myhttp
 	{
 		state_ = ParseState::kRequestLine;
 		request_ = HttpRequest{};
+		bodyBytesExpected_ = 0;
 	}
 }

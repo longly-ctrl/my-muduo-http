@@ -275,6 +275,7 @@ int main()
 		"x-Test: safe";
 	//不能依赖普通C字符串拼接插入'\0',std::strcat()会忽略'\0'，而直接写入'\0'会被判定为字符串结束
 	//push_back()会把NUL真正加入std::string，字符串长度加一
+	nulHeaderValueRequest.push_back('\0');
 	nulHeaderValueRequest +=
 		"hidden\r\n"
 		"Connection: close\r\n"
@@ -295,7 +296,7 @@ int main()
 	const std::string tabHeaderValueRequest =
 		"GET /hello HTTP/1.1\r\n"
 		"Host: localhost\r\n"
-		"X-Trace: alpha\tbeta\r\n"
+		"X-Trace: alpha\tdata\r\n"
 		"Connection: close\r\n"
 		"\r\n";
 	muduo::net::Buffer tabHeaderValueBuffer;
@@ -317,6 +318,46 @@ int main()
 		return 23;
 	}
 
+	const std::string oversizedBodyRequest =
+		"POST /echo HTTP/1.1\r\n"
+		"Host: localhost\r\n"
+		"Content-Length: 104877\r\n"
+		"Connection: close\r\n"
+		"\r\n";
+	muduo::net::Buffer oversizedBodyBuffer;
+	oversizedBodyBuffer.append(oversizedBodyRequest);
+	myhttp::HttpContext oversizedBodyContext;
+	if(oversizedBodyContext.parseRequest(
+				&oversizedBodyBuffer))
+	{
+		std::cerr
+			<< "oversized request body was unexpectedly accepted\n";
+		return 24;
+	}
+
+	const std::string maximumBodyRequest =
+		"POST /echo HTTP/1.1\r\n"
+		"Host: localhost\r\n"
+		"Content-Length: 104876\r\n"
+		"Connection: close\r\n"
+		"\r\n";
+	muduo::net::Buffer maximumBodyBuffer;
+	maximumBodyBuffer.append(maximumBodyRequest);
+	myhttp::HttpContext maximumBodyContext;
+	if(maximumBodyContext.parseRequest(
+				&maximumBodyBuffer))
+	{
+		std::cerr
+			<< "maximum allowed request body was rejected\n";
+		return 25;
+	}
+
+	if(maximumBodyContext.gotAll())
+	{
+		std::cerr
+			<< "request without its declared body was marked complete\n";
+		return 26;
+	}
 	std::cout 
 		<< "http_header_normalization_test passed\n";
 	return 0;
